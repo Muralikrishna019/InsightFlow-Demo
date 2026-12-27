@@ -1,31 +1,73 @@
-# InsightFlow AI | Delivery assistant
+# InsightFlow AI
 
-Explore 99,441 historical Olist purchases, compare delivery performance and look up exact passages in a fictional customer support handbook. The read-only demo also shows a saved review ranking for 20 invented orders.
+[**Open the live demo**](https://insightflow-ai-demo.onrender.com/) · [API schema](https://insightflow-ai-demo.onrender.com/api/openapi.json) · [Service health](https://insightflow-ai-demo.onrender.com/api/health)
 
-## Try the demo
+InsightFlow AI is a read-only delivery assistant for exploring **99,441 historical Olist purchases**. Ask about late deliveries, compare months or states, and check what a fictional support handbook says about the results.
+
+> **How many orders were late in August 2018, and should those customers automatically receive a refund?**
+
+**Delivery data** — 393 of 6,351 eligible orders purchased in August arrived late (6.188%).
+
+**Handbook** — “A late delivery alone does not qualify an order for an automatic refund. A support agent must review the promised date and the delivery record before deciding whether to offer a refund.” [Read the exact passage in DL-01](https://insightflow-ai-demo.onrender.com/api/policies/DL-01).
+
+The demo uses React, TypeScript, FastAPI and LangGraph. Rules select the tools, Python calculates the results, and keyword search retrieves policy passages. **The public demo runs without an LLM.**
+
+## Try a conversation
+
+Ask the question above, then enter these prompts in order in the same chat.
 
 | Ask | What to look for |
 | --- | --- |
-| How many orders were late in August 2018, and should those customers automatically receive a refund? | 393 of 6,351 eligible orders. DL-01 explains the review requirement. |
-| Compare with July | The chat retains the measure. July had 185 fewer late orders and a 2.809 percentage point lower late rate. |
-| Which state had the highest late rate? | Alagoas, with 85 of 397 eligible orders late. |
-| How many were on time? | The follow-up retains Alagoas and returns 312. |
-| Does the policy cover express shipping? | The assistant abstains when the handbook lacks support. |
+| Compare with July | July 2018 had 208 late orders out of 6,156 (3.379%). That’s 185 fewer than August and a late rate 2.809 percentage points lower. |
+| Which state had the highest late rate? | The scope changes to the full archive. Alagoas leads with 85 late orders out of 397 (21.411%). |
+| How many were on time? | The assistant remembers Alagoas and returns 312 on-time orders. |
+| Does the policy cover express shipping? | The assistant says it found no verified passage. |
 
-The Analytics tab filters and exports the full selected table. Use the 30-order cutoff to exclude very small groups. The Handbook tab searches by keyword or section code. The policies are fictional and do not represent Olist or any merchant.
+Open **Analytics** to sort the results, filter by destination and export a CSV. Try the **30+ eligible orders** filter to see why sample size matters. September 2016 has a 100% late rate based on just one eligible order.
 
-## How it works
+In **Handbook**, search for `refund` or a section code such as `RT-01`. In **Assistant**, choose **Review queue** to see which two of 20 fictional orders a saved model ranking puts first.
 
-React and TypeScript provide the interface. FastAPI serves the compiled app and its API on one origin. LangGraph routes the question to the relevant tools and combines supported results. A session keeps the current filters and a revision number. Follow-up comparisons recompute the baseline and target from counts.
+## How a mixed question works
 
-- **Analytics** uses 565 purchase-month and destination-state groups exported from a local PostgreSQL snapshot. Of 96,470 eligible orders, 6,534 were late. Eligibility requires recorded outcomes and item data. Rates use the eligible denominator, and an empty denominator has no rate.
-- **Policies** use weighted keyword retrieval, coverage rules and verbatim citations from 11 training sections. The local development system also supports pgvector and Phi-3. This hosted edition does not call either service.
-- **Review queue** displays the saved model ranking for one invented batch. It cannot score uploaded orders or issue refunds.
-- **Sessions** expire after 30 idle minutes, on a service restart or when evicted at capacity. One worker keeps in-memory conversation state consistent. Use a new chat after a restart.
+```mermaid
+flowchart TD
+    A[React question form] --> B[FastAPI session and follow-up resolution]
+    B --> C[LangGraph rule-based planner]
+    C --> D[Calculate delivery metrics]
+    C --> E[Search the handbook]
+    D --> F[Combine results with source links]
+    E --> F
+```
 
-## Run locally
+- [Conversation memory](site/flow_memory/session.py) keeps the active filters and a revision number. For comparisons, it recalculates both rates from the counts before rounding the difference.
+- [The planner](site/flow_agent/planner.py) identifies the parts of the question. [The graph](site/flow_agent/graph.py) can run the relevant tools in parallel and return a partial answer if only one part has support.
+- [The analytics tool](site/archive.py) reads 565 purchase-month and destination-state groups. The [archive summary](https://insightflow-ai-demo.onrender.com/api/analytics/summary) counts 96,470 eligible orders and 6,534 late deliveries (6.773%). Eligibility requires recorded delivery outcomes and item data. Groups with zero eligible orders have no late rate.
+- [Policy search](site/policy_rag/core.py) ranks 11 fictional sections by weighted keywords. [The policy tool](site/ops.py) checks the match against the handbook before quoting it.
 
-Use Python 3.12 and a virtual environment. From the repository root run
+## What this repository includes
+
+Running this repository locally gives you the same edition as the public demo. The full development system is maintained separately.
+
+| Feature | This repository and live demo | Separate development system |
+| --- | --- | --- |
+| Analytics | Aggregated Olist snapshot | PostgreSQL queries |
+| Policy search | Weighted keywords and coverage checks | Keywords and vector search with pgvector |
+| Policy response | Exact passage and citation | Exact passage plus an optional Phi-3 draft |
+| Order review | Saved ranking for a sample batch | Model inference on sample orders |
+
+Both editions focus on Olist data. The demo has no dataset upload, order editing or refund processing. Anyone can use it without signing in. Keep personal information out of questions.
+
+## Run the demo locally
+
+Use Python 3.12. The repository includes the compiled frontend and data snapshot, so the demo needs no database, model download or API key.
+
+```sh
+git clone https://github.com/Muralikrishna019/InsightFlow-Demo.git
+cd InsightFlow-Demo
+python -m venv .venv
+```
+
+Activate the environment with `.\.venv\Scripts\Activate.ps1` in Windows PowerShell or `source .venv/bin/activate` in Bash. Then run each command in the same terminal.
 
 ```sh
 cd site
@@ -34,13 +76,20 @@ python check_release.py
 python -m uvicorn server:create --factory --host 127.0.0.1 --port 8011 --workers 1 --no-access-log
 ```
 
-Open [the dashboard](http://127.0.0.1:8011/) or [the API schema](http://127.0.0.1:8011/api/openapi.json). The checks cover 16 development scenarios and verify that the static site does not serve the snapshot or Python files directly. The aggregate reports and fictional policies are accessible through public endpoints.
+Open the [local dashboard](http://127.0.0.1:8011/) or the [local API schema](http://127.0.0.1:8011/api/openapi.json).
 
-## Deployment
+### Verify the release
 
-The root render.yaml defines one Free Python web service with a health check at `/api/health`. The build runs the checks before startup. The app needs no database connection, model download, persistent disk or API key. The server can sleep after inactivity. No authentication is provided. Use only public demo queries and keep personal information out of the questions.
+[The release checks](site/check_release.py) exercise 16 scenarios, including aggregate totals, filtered rates, policy citations, unsupported questions, session isolation and stale revisions. The local script also checks static file access and request handling. Look for these final two lines.
 
-The React source is in frontend. To rebuild the checked-in assets with Node 24, run the following from the repository root. The last command replaces the compiled site/dist folder.
+```text
+Stage 19 checks: 16/16
+PASS static file boundary and request checks
+```
+
+### Rebuild the frontend
+
+Only needed after editing [the React source](frontend/src). From the repository root, use Node.js 24. The last command replaces the contents of `site/dist`.
 
 ```sh
 cd frontend
@@ -48,6 +97,14 @@ npm ci
 npm run build -- --outDir ../site/dist --emptyOutDir
 ```
 
-## Attribution
+## Deployment
 
-The [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) is provided by Olist under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The derived data groups purchases by month and destination state and computes eligibility, late counts and rates. The adapted Olist data is shared under the same license. The fictional policies and DEMO references are separate teaching examples. Third-party frontend license notices are in site/licenses and frontend/licenses.
+[render.yaml](render.yaml) defines one Free Python web service. The build runs the release checks before startup. FastAPI serves the frontend and API from the same origin. Render checks `/api/health`. The first request after inactivity can take about a minute.
+
+One worker keeps conversation state in memory. Sessions expire after 30 idle minutes or a restart. The app can also evict sessions at capacity. Start a new chat if a session expires.
+
+## Data and attribution
+
+Olist provides the [Brazilian E-Commerce Public Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The adapted data groups purchases by month and destination state and calculates eligibility, late counts and rates. It is shared under the same license.
+
+The fictional handbook and sample orders are teaching examples. They do not represent Olist or any merchant. [Frontend license notices](site/licenses) cover the bundled third-party assets.
