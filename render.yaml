@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: insightflow-ai-demo
+    runtime: python
+    plan: free
+    branch: main
+    rootDir: site
+    buildCommand: python -m pip install -r requirements.txt && python check_release.py
+    startCommand: python -m uvicorn server:create --factory --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
